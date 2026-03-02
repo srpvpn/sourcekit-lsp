@@ -392,6 +392,58 @@ final class CodeActionTests: SourceKitLSPTestCase {
     XCTAssertEqual(resultActions, [expectedCodeAction])
   }
 
+  func testSemanticRefactorRangeCodeActionResultForExtractOnlyRequest() async throws {
+    let testClient = try await TestSourceKitLSPClient(capabilities: clientCapabilitiesWithCodeActionSupport)
+    let uri = DocumentURI(for: .swift)
+    let positions = testClient.openDocument(
+      """
+      func foo() -> String {
+        1️⃣var a = "hello"
+        return a2️⃣
+      }
+      """,
+      uri: uri
+    )
+
+    let startPosition = positions["1️⃣"]
+    let endPosition = positions["2️⃣"]
+    let request = CodeActionRequest(
+      range: startPosition..<endPosition,
+      context: .init(only: [.refactorExtract]),
+      textDocument: TextDocumentIdentifier(uri)
+    )
+    let result = try await testClient.send(request)
+
+    let expectedCommandArgs: LSPAny = [
+      "actionString": "source.refactoring.kind.extract.function",
+      "positionRange": [
+        "start": [
+          "character": .int(startPosition.utf16index),
+          "line": .int(startPosition.line),
+        ],
+        "end": [
+          "character": .int(endPosition.utf16index),
+          "line": .int(endPosition.line),
+        ],
+      ],
+      "title": "Extract Method",
+      "textDocument": ["uri": .string(uri.stringValue)],
+    ]
+    let metadataArguments: LSPAny = ["sourcekitlsp_textDocument": ["uri": .string(uri.stringValue)]]
+    let expectedCommand = Command(
+      title: "Extract Method",
+      command: "semantic.refactor.command",
+      arguments: [expectedCommandArgs] + [metadataArguments]
+    )
+    let expectedCodeAction = CodeAction(
+      title: "Extract Method",
+      kind: .refactorExtract,
+      command: expectedCommand
+    )
+
+    XCTAssertEqual(result?.codeActions, [expectedCodeAction])
+  }
+
   func testCodeActionsRemovePlaceholders() async throws {
     let testClient = try await TestSourceKitLSPClient(
       capabilities: clientCapabilitiesWithCodeActionSupport,

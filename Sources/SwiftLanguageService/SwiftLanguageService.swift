@@ -904,7 +904,7 @@ extension SwiftLanguageService {
     ]
     let wantedActionKinds = req.context.only
     let providers: [CodeActionProvider] = providersAndKinds.compactMap { (provider, kind) in
-      if let wantedActionKinds, let kind = kind, !wantedActionKinds.contains(kind) {
+      if let kind, !kindMatchesRequestedKinds(kind: kind, requestedKinds: wantedActionKinds) {
         return nil
       }
 
@@ -912,11 +912,37 @@ extension SwiftLanguageService {
     }
     let codeActionCapabilities = capabilityRegistry.clientCapabilities.textDocument?.codeAction
     let codeActions = try await retrieveCodeActions(req, providers: providers)
+      .filter { codeAction in
+        if let kind = codeAction.kind {
+          return kindMatchesRequestedKinds(kind: kind, requestedKinds: wantedActionKinds)
+        } else {
+          return wantedActionKinds == nil
+        }
+      }
     let response = CodeActionRequestResponse(
       codeActions: codeActions,
       clientCapabilities: codeActionCapabilities
     )
     return response
+  }
+
+  /// Returns `true` if `kind` should be included for the requested code action kinds.
+  ///
+  /// LSP kinds are hierarchical (`refactor` is the parent of `refactor.inline`).
+  /// We treat parent/child matches as compatible so provider-level filtering does not
+  /// drop actions when clients request a more specific kind.
+  private func kindMatchesRequestedKinds(kind: CodeActionKind, requestedKinds: [CodeActionKind]?) -> Bool {
+    guard let requestedKinds else {
+      return true
+    }
+
+    return requestedKinds.contains { requestedKind in
+      let requestedKindValue = requestedKind.value
+      let kindValue = kind.value
+      return requestedKindValue == kindValue
+        || requestedKindValue.hasPrefix("\(kindValue).")
+        || kindValue.hasPrefix("\(requestedKindValue).")
+    }
   }
 
   func retrieveCodeActions(
